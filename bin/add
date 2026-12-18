@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Copy images into images/<dir>/, commit, push, and print jsDelivr URLs.
+set -euo pipefail
+REPO_SLUG="hieuthunhat/cdn"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+dest=""; files=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --to) dest="${2:?--to needs a folder}"; shift 2 ;;
+    -h|--help) echo "usage: bin/add <file>... [--to <subdir>]"; exit 0 ;;
+    *) files+=("$1"); shift ;;
+  esac
+done
+[[ ${#files[@]} -gt 0 ]] || { echo "usage: bin/add <file>... [--to <subdir>]" >&2; exit 1; }
+
+slug() { # lowercase, strip accents, spaces -> dashes
+  printf '%s' "$1" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null \
+    | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/-+/-/g; s/^-|-$//g'
+}
+
+dir="images${dest:+/$dest}"
+mkdir -p "$ROOT/$dir"
+added=()
+for f in "${files[@]}"; do
+  [[ -f "$f" ]] || { echo "not a file: $f" >&2; exit 1; }
+  name="$(slug "$(basename "$f")")"
+  target="$dir/$name"
+  if [[ -e "$ROOT/$target" ]]; then
+    echo "already exists: $target (use a new name instead of overwriting)" >&2; exit 1
+  fi
+  cp "$f" "$ROOT/$target"
+  added+=("$target")
+done
+
+cd "$ROOT"
+git add -- "${added[@]}"
+git commit -q -m "Add ${#added[@]} image(s) to ${dir}"
+git push -q
+sha="$(git rev-parse --short HEAD)"
+for t in "${added[@]}"; do
+  echo "https://cdn.jsdelivr.net/gh/$REPO_SLUG@$sha/$t"
+  echo "  latest: https://cdn.jsdelivr.net/gh/$REPO_SLUG@main/$t"
+done
